@@ -34,12 +34,25 @@ export type AccountLedger = {
   increases: number;
   decreases: number;
   entries: AccountLedgerEntry[];
+  /** Earliest transaction on this account, any year. Empty when it has none. */
+  firstTouch: string;
 };
 
-const inPeriod = (date: string, period: LedgerPeriod) =>
-  (!period.from || date >= period.from) && (!period.to || date <= period.to);
-const afterPeriod = (date: string, period: LedgerPeriod) =>
-  Boolean(period.to && date > period.to);
+/** YYYY-MM-DD. A timestamp must not leak into the next year's book. */
+export function calendarDay(value: string | null | undefined): string {
+  const match = String(value ?? "").match(/(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : "";
+}
+
+const inPeriod = (date: string, period: LedgerPeriod) => {
+  const day = calendarDay(date);
+  if (!day) return false;
+  return (!period.from || day >= period.from) && (!period.to || day <= period.to);
+};
+const afterPeriod = (date: string, period: LedgerPeriod) => {
+  const day = calendarDay(date);
+  return Boolean(period.to && day && day > period.to);
+};
 
 function changeFor(tx: LedgerTransaction, account: FinancialContainer): number {
   let change = 0;
@@ -105,7 +118,15 @@ export function buildAccountLedger(
     };
   });
 
-  return { account, opening, closing, increases, decreases, entries };
+  return {
+    account,
+    opening,
+    closing,
+    increases,
+    decreases,
+    entries,
+    firstTouch: touching.length ? calendarDay(touching[0].date) : "",
+  };
 }
 
 export type ConsolidatedEntry = {

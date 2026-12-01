@@ -215,15 +215,17 @@ export function LedgerPaper(props: PageProps) {
   const isDay = page.kind === "day";
   const contd = page.part > 1;
   const title = isDay ? longDate(page.date) : "Closing balances";
+  const pageOf = page.parts > 1 ? `page ${page.part} of ${page.parts}` : summary.currency;
   const meta = isDay ? (
     <>
-      <b>{page.date === props.today ? "Today" : weekday(page.date)}</b>
-      {page.parts > 1 ? `page ${page.part} of ${page.parts}` : `amounts in ${summary.currency}`}
+      <b>{summary.yearLabel || props.periodText}</b>
+      {page.date === props.today ? "Today" : weekday(page.date)}
+      {page.parts > 1 ? ` · ${page.part}/${page.parts}` : ""}
     </>
   ) : (
     <>
-      <b>{summary.currency}</b>
-      {page.parts > 1 ? `page ${page.part} of ${page.parts}` : props.periodText}
+      <b>{summary.yearLabel || props.periodText}</b>
+      {pageOf}
     </>
   );
   const status = page.part < page.parts

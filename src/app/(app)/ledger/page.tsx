@@ -32,16 +32,15 @@ import {
 } from "@/components/expenses/transaction-modal-provider";
 import { saveTextFile } from "@/components/native/save-file";
 import {
-  KindleReader,
-  type ReaderHandle,
-} from "@/components/ledger-book/kindle-reader";
+  notebookGeometry,
+  notebookScale,
+  NotebookFrame,
+} from "@/components/ledger-book/notebook-frame";
 import {
   LedgerPaper,
   NoteArea,
   longDate,
-  pageGeometry,
   weekday,
-  type PageGeom,
 } from "@/components/ledger-book/ledger-page";
 import "@/components/ledger-book/ledger-book.css";
 import { useAuth } from "@/lib/auth-context";
@@ -110,8 +109,6 @@ const FONT_KEY = "opal.ledger.font";
 const HINT_KEY = "opal.ledger.tap-hint";
 const MARKS_KEY = "opal.ledger.marks.";
 const PLACE_KEY = "opal.ledger.place.";
-/** ISO A4, width over height. The visual book is this shape, not a screen widget. */
-const A4 = 210 / 297;
 /** Phones and tablets read the book full-screen, like the Kindle app. */
 const PHONE_QUERY = "(max-width: 767px), (pointer: coarse) and (max-width: 1366px)";
 
@@ -205,50 +202,6 @@ function useSize<T extends HTMLElement>() {
   return [setEl, size] as const;
 }
 
-type Layout = { geom: PageGeom; spread: boolean };
-
-/** Page size for the space available. Read full-screen (phones, tablets) the
- *  page fills the screen, and a tablet on its side shows two pages like
- *  Kindle; on a desk the book keeps book proportions and opens as a spread
- *  when it fits. */
-function fitA4(maxW: number, maxH: number) {
-  let pageH = Math.max(1, maxH);
-  let pageW = Math.round(pageH * A4);
-  if (pageW > maxW) {
-    pageW = maxW;
-    pageH = Math.round(pageW / A4);
-  }
-  return {
-    pageW: Math.max(260, Math.round(pageW)),
-    pageH: Math.max(360, Math.round(pageH)),
-  };
-}
-
-function computeLayout(w: number, h: number, phone: boolean, size: number, fontScale: number): Layout {
-  if (phone) {
-    const spread = w > h && w >= 900;
-    const maxW = spread ? Math.floor(w / 2) : w;
-    const page = fitA4(maxW, h);
-    if (!spread && page.pageH < h * 0.72) {
-      return { geom: pageGeometry(w, h, true, size, fontScale), spread: false };
-    }
-    return {
-      geom: pageGeometry(page.pageW, page.pageH, page.pageW < 420, size, fontScale),
-      spread,
-    };
-  }
-  const arrows = 88;
-  const maxH = Math.max(1, h);
-  const room = Math.max(280, w - arrows);
-  const leaf = fitA4(Math.floor((room - 16) / 2), maxH);
-  const spread = leaf.pageW >= 340 && leaf.pageW * 2 + 16 <= room;
-  const page = spread ? leaf : fitA4(Math.min(room, 794), maxH);
-  return {
-    geom: pageGeometry(page.pageW, page.pageH, page.pageW < 400, size, fontScale),
-    spread,
-  };
-}
-
 type Mark = { sectionKey: string; firstEntry: number };
 
 export default function LedgerPage() {
@@ -277,7 +230,6 @@ export default function LedgerPage() {
   const [noteKey, setNoteKey] = useState<string | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const [stageRef, stage] = useSize<HTMLDivElement>();
-  const reader = useRef<ReaderHandle>(null);
   const today = todayISO();
 
   const refresh = useCallback(async () => {
@@ -311,6 +263,10 @@ export default function LedgerPage() {
   }, [refresh]);
 
   const chooseAccount = useCallback((id: string) => {
+    startAtFront.current = true;
+    placed.current = null;
+    anchor.current = null;
+    setIndex(0);
     setAccountId(id);
     const url = id === ALL ? "/ledger" : `/ledger?account=${encodeURIComponent(id)}`;
     window.history.replaceState(window.history.state, "", url);
@@ -325,11 +281,15 @@ export default function LedgerPage() {
   const bookText = String(bookYear);
   const noteScope = accountId === ALL ? "all" : accountId;
   const years = useMemo(() => {
-    const set = new Set<number>([bookYear, Number(today.slice(0, 4)), ...knownYears]);
-    for (const tx of transactions) {
-      const y = Number(String(tx.date).slice(0, 4));
-      if (y >= 1970 && y <= 2200) set.add(y);
-    }
+    const set = new Set<number>();
+    const add = (value: unknown) => {
+      const y = Number(String(value ?? "").slice(0, 4));
+      if (Number.isInteger(y) && y >= 1970 && y <= 2200) set.add(y);
+    };
+    add(bookYear);
+    add(today);
+    for (const y of knownYears) add(y);
+    for (const tx of transactions) add(tx.date);
     return [...set].sort((a, b) => b - a);
   }, [transactions, bookYear, knownYears, today]);
   const account = accounts.find((a) => a.id === accountId) || null;
@@ -365,15 +325,16 @@ export default function LedgerPage() {
     return null;
   }, [accountLedger, consolidated, accounts, baseCurrency, bookText, today, bookPeriod]);
 
-  const layout = useMemo(
-    () => (stage && phone !== null ? computeLayout(stage.w, stage.h, phone, size, hand.scale) : null),
-    [stage, phone, size, hand.scale],
+  const geom = useMemo(
+    () => notebookGeometry(size, hand.scale),
+    [size, hand.scale],
   );
-  const step = layout?.spread ? 2 : 1;
+  const step: number = 1;
+  const scale = stage ? notebookScale(stage.w, stage.h, phone ? 20 : 96) : 0.55;
 
   const pages = useMemo<BookPage[]>(
-    () => (model && layout ? paginateBook(model.sections, layout.geom.capacity) : []),
-    [model, layout],
+    () => (model ? paginateBook(model.sections, geom.capacity) : []),
+    [model, geom],
   );
 
   /* ------------------------------------------- where the book is open */
@@ -381,7 +342,17 @@ export default function LedgerPage() {
   const [index, setIndex] = useState(0);
   const anchor = useRef<BookAnchor | null>(null);
   const placed = useRef<{ key: string; pages: BookPage[]; step: number } | null>(null);
+  /** Set when the reader picks a year or an account, so that book opens at its first page. */
+  const startAtFront = useRef(false);
   const bookKey = `${accountId}|${bookYear}`;
+  const [openedBook, setOpenedBook] = useState(bookKey);
+  if (openedBook !== bookKey) {
+    setOpenedBook(bookKey);
+    setIndex(0);
+    startAtFront.current = true;
+    placed.current = null;
+    anchor.current = null;
+  }
   const align = useCallback((i: number, s: number) => Math.max(0, i - (i % s)), []);
 
   const goTo = useCallback(
@@ -404,7 +375,11 @@ export default function LedgerPage() {
     if (prev && prev.key === bookKey && prev.pages === pages && prev.step === step) return;
     let next: number;
     if (!prev || prev.key !== bookKey) {
-      const saved = readStored<{ day: string; anchor: BookAnchor }>(PLACE_KEY + bookKey);
+      const jumpToFront = startAtFront.current;
+      startAtFront.current = false;
+      const saved = jumpToFront
+        ? null
+        : readStored<{ day: string; anchor: BookAnchor }>(PLACE_KEY + bookKey);
       const resumed = saved?.day === today ? findAnchor(pages, saved.anchor) : -1;
       let firstDay = -1;
       pages.forEach((p, i) => {
@@ -422,9 +397,29 @@ export default function LedgerPage() {
   }, [loading, pages, bookKey, step, align, index, today]);
 
   useEffect(() => {
-    if (!placed.current || placed.current.key !== bookKey || !pages[index]) return;
-    writeStored(PLACE_KEY + bookKey, { day: today, anchor: anchorOf(pages[index]) });
-  }, [index, pages, bookKey, today]);
+    const page = pages[index];
+    if (!placed.current || placed.current.key !== bookKey || !page) return;
+    if (page.kind === "day" && !page.date.startsWith(String(bookYear))) return;
+    writeStored(PLACE_KEY + bookKey, { day: today, anchor: anchorOf(page) });
+  }, [index, pages, bookKey, today, bookYear]);
+
+  useEffect(() => {
+    if (view !== "book") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (selected || contentsOpen || settingsOpen || noteKey) return;
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (event.key === "ArrowRight" || event.key === "PageDown") {
+        event.preventDefault();
+        goTo(index + 1);
+      } else if (event.key === "ArrowLeft" || event.key === "PageUp") {
+        event.preventDefault();
+        goTo(index - 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view, selected, contentsOpen, settingsOpen, noteKey, goTo, index]);
 
   /* ---------------------------------------------------------- bookmarks */
 
@@ -606,7 +601,7 @@ export default function LedgerPage() {
   /* ------------------------------------------------------------ pieces */
 
   const owner = user?.full_name || user?.email?.split("@")[0] || "";
-  const ready = !loading && model && layout && pages.length > 0;
+  const ready = !loading && model && pages.length > 0;
   const lastShown = Math.min(pages.length, index + step);
   const progress = pages.length ? Math.round((lastShown / pages.length) * 100) : 0;
   const here = describePage(pages[index]);
@@ -618,11 +613,11 @@ export default function LedgerPage() {
   const renderPage = (i: number, verso: boolean) => {
     const page = pages[i] ?? null;
     const editable = Boolean(page && page.kind !== "title" && !phone);
-    return model && layout ? (
+    return model ? (
       <LedgerPaper
         key={i}
         page={page}
-        geom={layout.geom}
+        geom={geom}
         summary={model.summary}
         verso={verso}
         pageNo={i + 1}
@@ -661,7 +656,7 @@ export default function LedgerPage() {
         <button
           key={year}
           type="button"
-          onClick={() => setBookYear(year)}
+          onClick={() => openYear(year)}
           className={cn(
             "shrink-0 rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors ds-focus",
             bookYear === year
@@ -689,23 +684,21 @@ export default function LedgerPage() {
     />
   );
 
-  const readerEl = ready ? (
-    <KindleReader
-      handleRef={reader}
-      count={pages.length}
-      index={Math.min(index, pages.length - 1)}
-      onIndexChange={goTo}
-      spread={layout.spread}
-      pageW={layout.geom.w}
-      pageH={layout.geom.h}
-      renderPage={renderPage}
-      onTapItem={onTapItem}
-      onTapCenter={phone ? () => setChrome((c) => !c) : undefined}
-      onTapCorner={() => toggleMark(cornerPage)}
-      onTurn={phone ? () => setChrome(false) : undefined}
-      keyboard={!selected && !contentsOpen && !settingsOpen && !noteKey}
-    />
-  ) : null;
+  const openYear = (year: number) => {
+    startAtFront.current = true;
+    placed.current = null;
+    anchor.current = null;
+    setIndex(0);
+    setBookYear(year);
+  };
+
+  const sheet = ready ? (
+    <NotebookFrame year={bookYear} scale={scale} onTap={onTapItem}>
+      {renderPage(Math.min(index, pages.length - 1), false)}
+    </NotebookFrame>
+  ) : (
+    <BookLoading />
+  );
 
   const sheets = (
     <>
@@ -871,22 +864,22 @@ export default function LedgerPage() {
             : "Notes"
         }
       >
-        {notePage && notePage.kind !== "title" && layout ? (
+        {notePage && notePage.kind !== "title" ? (
           <div
             className="lb-root lb-note-sheet"
             data-tone={tone}
             data-paper={paper}
             style={{
               ["--lb-hand-face" as string]: hand.css,
-              ["--lb-lh" as string]: `${layout.geom.lh}px`,
-              ["--lb-hand-size" as string]: `${layout.geom.hand}px`,
+              ["--lb-lh" as string]: `${geom.lh}px`,
+              ["--lb-hand-size" as string]: `${geom.hand}px`,
             }}
           >
             <p className="text-[12px] text-[var(--ds-gray-700)]">
-              {layout.geom.notesLines} lines on this page. When they&apos;re full, rub something out.
+              {geom.notesLines} lines on this page. When they&apos;re full, rub something out.
             </p>
             <NoteArea
-              lines={layout.geom.notesLines}
+              lines={geom.notesLines}
               value={noteOf(notePage)}
               onChange={(v) => writeNote(notePage, v)}
               onFull={onNoteFull}
@@ -911,7 +904,7 @@ export default function LedgerPage() {
         accountId={accountId}
         onAccount={chooseAccount}
         onOpenBook={(year) => {
-          setBookYear(year);
+          openYear(year);
           setView("book");
         }}
       />
@@ -936,7 +929,7 @@ export default function LedgerPage() {
           ref={stageRef}
           className="absolute inset-x-0 top-[env(safe-area-inset-top)] bottom-[calc(env(safe-area-inset-bottom)+24px)]"
         >
-          {readerEl ?? <BookLoading />}
+          {sheet}
         </div>
         {ready ? (
           <div className="lb-progress" aria-hidden>
@@ -1075,40 +1068,27 @@ export default function LedgerPage() {
       </div>
 
       <div ref={stageRef} className="relative min-h-0 flex-1">
-        {ready ? (
-          <div className="absolute inset-0 flex items-center justify-center gap-4">
-            <button
-              type="button"
-              className="lb-arrow"
-              onClick={() => reader.current?.turn(-1)}
-              disabled={index === 0}
-              aria-label="Previous page"
-              title="Previous page (←)"
-            >
-              <ChevronLeft size={26} />
-            </button>
-            <div
-              className="lb-book"
-              style={{ width: layout.geom.w * step, height: layout.geom.h }}
-            >
-              <div className={cn("lb-cover", !layout.spread && "single")} />
-              <div className={cn("lb-block", !layout.spread && "single")} />
-              {readerEl}
-            </div>
-            <button
-              type="button"
-              className="lb-arrow"
-              onClick={() => reader.current?.turn(1)}
-              disabled={index + step >= pages.length}
-              aria-label="Next page"
-              title="Next page (→)"
-            >
-              <ChevronRight size={26} />
-            </button>
-          </div>
-        ) : (
-          <BookLoading />
-        )}
+        <button
+          type="button"
+          className="lb-arrow absolute left-3 top-1/2 z-10 -translate-y-1/2"
+          onClick={() => goTo(index - 1)}
+          disabled={index === 0}
+          aria-label="Previous page"
+          title="Previous page (←)"
+        >
+          <ChevronLeft size={26} />
+        </button>
+        {sheet}
+        <button
+          type="button"
+          className="lb-arrow absolute right-3 top-1/2 z-10 -translate-y-1/2"
+          onClick={() => goTo(index + 1)}
+          disabled={index + 1 >= pages.length}
+          aria-label="Next page"
+          title="Next page (→)"
+        >
+          <ChevronRight size={26} />
+        </button>
       </div>
 
       <div className="mx-auto w-full max-w-[720px] px-6 pb-4 pt-1">
