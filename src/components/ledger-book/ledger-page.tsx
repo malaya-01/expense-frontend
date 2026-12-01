@@ -39,6 +39,8 @@ export type PageGeom = {
   notesHead: number;
   /** width the notes are written in (the page inside its margins) */
   inner: number;
+  /** 3 = a very narrow sheet, 4 = an A4 leaf, 5 = a wide leaf with a time column */
+  columns: 3 | 4 | 5;
   narrow: boolean;
   grid: string;
 };
@@ -61,12 +63,16 @@ export function pageGeometry(w: number, h: number, compact: boolean, size = 1, f
   const colHead = compact ? 22 : 24;
   const foot = compact ? 26 : 30;
   const inner = w - padOuter - padBind;
-  const narrow = inner < 430;
-  // room for a signed six-figure amount ("+50,000.00") in the narrow layout
-  const amt = Math.round(base * (narrow ? 4.4 : 3.9));
-  const bal = narrow ? amt : amt + 10;
-  const time = Math.round(base * 2.3);
-  const notesLines = compact ? 3 : tall ? 5 : 4;
+  // An A4 leaf is about this wide once the margins are in, so the day's
+  // writing keeps its own column instead of being squeezed to a few letters.
+  const columns: 3 | 4 | 5 = inner < 360 ? 3 : inner < 680 ? 4 : 5;
+  const narrow = columns === 3;
+  const amt = Math.round(
+    Math.min(base * (columns === 5 ? 3.4 : 3.6), inner * (columns === 3 ? 0.26 : columns === 4 ? 0.2 : 0.16)),
+  );
+  const bal = Math.round(amt * (columns === 3 ? 1 : 1.08));
+  const time = Math.round(Math.min(base * 2.1, inner * 0.12));
+  const notesLines = compact ? 2 : tall ? 3 : 2;
   const notesHead = compact ? 20 : 22;
   const capacity = Math.floor(
     (h - padTop - head - gap - colHead - gap - notesHead - notesLines * lh - gap - foot - padBottom) / lh,
@@ -89,10 +95,14 @@ export function pageGeometry(w: number, h: number, compact: boolean, size = 1, f
     notesLines,
     notesHead,
     inner,
+    columns,
     narrow,
-    grid: narrow
-      ? `minmax(0,1fr) ${amt}px ${bal}px`
-      : `${time}px minmax(0,1fr) ${amt}px ${amt}px ${bal}px`,
+    grid:
+      columns === 5
+        ? `${time}px minmax(0,1fr) ${amt}px ${amt}px ${bal}px`
+        : columns === 4
+          ? `minmax(0,1fr) ${amt}px ${amt}px ${bal}px`
+          : `minmax(0,1fr) ${amt}px ${bal}px`,
   };
 }
 
@@ -204,7 +214,7 @@ export function LedgerPaper(props: PageProps) {
 
   const isDay = page.kind === "day";
   const contd = page.part > 1;
-  const title = isDay ? longDate(page.date) : "Account balances";
+  const title = isDay ? longDate(page.date) : "Closing balances";
   const meta = isDay ? (
     <>
       <b>{page.date === props.today ? "Today" : weekday(page.date)}</b>
@@ -223,12 +233,16 @@ export function LedgerPaper(props: PageProps) {
       : "";
 
   const cols = isDay
-    ? geom.narrow
-      ? ["Particulars", "Amount", summary.labels.balance]
-      : ["Time", "Particulars", summary.labels.in, summary.labels.out, summary.labels.balance]
-    : geom.narrow
-      ? ["Account", "Change", "Closing"]
-      : ["", "Account", "Increase", "Decrease", "Closing"];
+    ? geom.columns === 5
+      ? ["Time", "Particulars", summary.labels.in, summary.labels.out, summary.labels.balance]
+      : geom.columns === 4
+        ? ["Particulars", summary.labels.in, summary.labels.out, summary.labels.balance]
+        : ["Particulars", "Amount", summary.labels.balance]
+    : geom.columns === 5
+      ? ["", "Account", "Increase", "Decrease", "Closing"]
+      : geom.columns === 4
+        ? ["Account", "Increase", "Decrease", "Closing"]
+        : ["Account", "Change", "Closing"];
 
   return (
     <article className={cn("lb-paper", verso && "is-verso", props.marked && "is-marked")} style={style}>
@@ -249,14 +263,14 @@ export function LedgerPaper(props: PageProps) {
             <span
               key={i}
               className={cn(
-                geom.narrow ? i === 0 && "lb-margin-l" : i === 0 && "lb-margin-r",
+                geom.columns === 5 ? i === 0 && "lb-margin-r" : i === 0 && "lb-margin-l",
               )}
             />
           ))}
         </div>
         <div className="lb-cols lb-colhead" style={{ height: geom.colHead }}>
           {cols.map((label, i) => (
-            <span key={i} className={cn(i >= cols.length - (geom.narrow ? 2 : 3) && "r")}>
+            <span key={i} className={cn(i >= cols.length - (geom.columns === 3 ? 2 : 3) && "r")}>
               {label}
             </span>
           ))}
@@ -396,12 +410,15 @@ function Line({
   summary: BookSummary;
   onWrite?: () => void;
 }) {
-  const n = geom.narrow;
-  // columns: narrow = particulars | amount | balance; wide = time | particulars | in | out | balance
-  const P = n ? 1 : 2;
-  const IN = n ? 2 : 3;
-  const OUT = n ? 2 : 4;
-  const BAL = n ? 3 : 5;
+  const n = geom.columns === 3;
+  // 5: time | particulars | in | out | balance
+  // 4: particulars | in | out | balance (an A4 leaf)
+  // 3: particulars | amount | balance
+  const P = geom.columns === 5 ? 2 : 1;
+  const IN = geom.columns === 5 ? 3 : 2;
+  const OUT = geom.columns === 5 ? 4 : geom.columns === 4 ? 3 : 2;
+  const BAL = geom.columns;
+  const detailSpan = geom.columns === 3 ? 2 : 3;
   const height = lineSpan(line) * geom.lh;
 
   const amounts = (moneyIn: number, moneyOut: number): ReactNode =>
@@ -428,8 +445,8 @@ function Line({
     case "opening":
       return (
         <div className="lb-line" style={{ height }}>
-          <span className="lb-hand soft" style={at(P, n ? 1 : 3)}>
-            <span className="lb-trunc">{summary.labels.opening}</span>
+          <span className="lb-hand soft" style={at(P, geom.columns === 3 ? 1 : 3)}>
+            <span className="lb-trunc">{line.label || summary.labels.opening}</span>
           </span>
           <span className="lb-hand lb-amt" style={at(BAL)}>
             <Bal n={line.balance} />
@@ -468,7 +485,7 @@ function Line({
     case "blank-day":
       return (
         <div className="lb-line" style={{ height }}>
-          <span style={at(P, n ? 2 : 3)}>
+          <span style={at(P, detailSpan)}>
             {onWrite ? (
               <button type="button" className="lb-write" onClick={onWrite}>
                 + Write today&apos;s first entry
@@ -486,7 +503,7 @@ function Line({
       const detail = [
         e.detail,
         e.moved ? `moved ${money(e.moved)}` : "",
-        n ? e.time : "",
+        geom.columns === 5 ? "" : e.time,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -497,7 +514,7 @@ function Line({
           data-tap={`entry:${e.tx.id}`}
           title="Open this entry"
         >
-          {!n ? (
+          {geom.columns === 5 ? (
             <span className="lb-hand soft" style={at(1)}>
               {e.time}
             </span>
@@ -514,7 +531,7 @@ function Line({
           <span className="lb-hand lb-amt" style={at(BAL)}>
             <Bal n={e.balance} />
           </span>
-          <span className="lb-hand soft" style={at(P, n ? 2 : 3, 2)}>
+          <span className="lb-hand soft" style={at(P, detailSpan, 2)}>
             <span className="lb-trunc">{detail}</span>
           </span>
         </div>
@@ -548,7 +565,7 @@ function Line({
             {sign}
             {money(r.closing)}
           </span>
-          <span className="lb-hand soft" style={at(P, n ? 2 : 3, 2)}>
+          <span className="lb-hand soft" style={at(P, detailSpan, 2)}>
             <span className="lb-trunc">
               {`${r.wording} · ${r.account.currency} · opened at ${sign}${money(r.opening)}`}
             </span>
@@ -559,7 +576,7 @@ function Line({
     case "networth":
       return (
         <div className="lb-line is-networth" style={{ height }}>
-          <span style={at(P, n ? 2 : 3)}>
+          <span style={at(P, detailSpan)}>
             <span className="lb-print-label">
               Net worth
               <small>{`${line.currency} · from ${line.opening < 0 ? "−" : ""}${money(line.opening)}`}</small>
@@ -577,28 +594,32 @@ function Line({
 
 /* ------------------------------------------------------------ title page */
 
-function TitlePage({ geom, summary, owner, periodText, pageCount }: PageProps) {
+function TitlePage({ geom, summary, owner, pageCount }: PageProps) {
   const compact = geom.h < 640;
   const s = summary;
+  const year = s.yearLabel || "—";
   return (
     <div className="lb-title-page" style={{ gap: compact ? 8 : 14 }}>
       <div className="lb-kicker text-center">{APP_NAME}</div>
-      <div className="lb-big" style={{ fontSize: Math.min(geom.titleSize * 1.9, geom.w / 8) }}>
+      <div className="lb-big" style={{ fontSize: Math.min(geom.titleSize * 1.35, geom.w / 9) }}>
         LEDGER
+      </div>
+      <div className="lb-year" style={{ fontSize: Math.min(geom.titleSize * 2.1, geom.w / 5) }}>
+        {year}
       </div>
       <div className="lb-double" />
       <div className="lb-field">
         <span className="lb-label">Book</span>
-        <span className="lb-hand" style={{ fontSize: geom.hand * 1.25 }}>{s.title}</span>
+        <span className="lb-hand" style={{ fontSize: geom.hand * 1.15 }}>{s.title}</span>
       </div>
       <div className="lb-field">
         <span className="lb-label">Kept by</span>
-        <span className="lb-hand" style={{ fontSize: geom.hand * 1.1 }}>{owner || "—"}</span>
+        <span className="lb-hand" style={{ fontSize: geom.hand }}>{owner || "—"}</span>
       </div>
-      <div className="lb-field">
-        <span className="lb-label">Period</span>
-        <span className="lb-hand" style={{ fontSize: geom.hand }}>{periodText}</span>
-      </div>
+      <p className="lb-span">
+        {`1 January – 31 December ${year}`}
+        {s.openedOn ? ` · from ${longDate(s.openedOn)}` : ""}
+      </p>
       <div className="lb-box" style={{ ["--lb-hand-size" as string]: `${geom.hand}px` }}>
         <Row label={`${s.labels.opening}`} value={<Bal n={s.opening} />} />
         <Row label={`${s.labels.in}`} value={<span className="text-[color:var(--lb-ink-green)]">{money(s.moneyIn)}</span>} />
@@ -612,7 +633,7 @@ function TitlePage({ geom, summary, owner, periodText, pageCount }: PageProps) {
           value={`${s.entries} · ${s.days} · ${pageCount}`}
         />
       </div>
-      <div className="lb-hint">{`Amounts in ${s.currency} · turn the page →`}</div>
+      <div className="lb-hint">{`Amounts in ${s.currency}`}</div>
     </div>
   );
 }

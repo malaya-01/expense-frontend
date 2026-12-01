@@ -440,7 +440,32 @@
   white-space: nowrap;
   padding-bottom: 3px;
 }
-.lb-field > .lb-hand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-field > .lb-hand {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.lb-year {
+  text-align: center;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--lb-print);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.lb-span {
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--lb-label);
+}
 .lb-box {
   border: 2px solid var(--lb-rule-strong);
   border-radius: 10px;
@@ -466,9 +491,10 @@
 .lb-hint {
   text-align: center;
   font-size: 10px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--lb-label);
+  white-space: normal;
 }
 
 /* ---------------------------------------------------------- the reader */
