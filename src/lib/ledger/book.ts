@@ -43,7 +43,7 @@ export type BookAccountRow = {
 };
 
 export type BookLine =
-  | { kind: "opening"; balance: number }
+  | { kind: "opening"; balance: number; label?: string }
   | { kind: "entry"; entry: BookEntry; no: number }
   | { kind: "total"; moneyIn: number; moneyOut: number; balance: number }
   | { kind: "bf"; moneyIn: number; moneyOut: number; balance: number }
@@ -64,6 +64,10 @@ export type BookSection =
 export type BookSummary = {
   title: string;
   subtitle: string;
+  /** The calendar year this volume covers. Each year is its own book. */
+  yearLabel: string;
+  /** First day anything was written in this book. */
+  openedOn: string | null;
   currency: string;
   opening: number;
   closing: number;
@@ -113,6 +117,12 @@ export type LedgerBookModel = {
 
 /* ------------------------------------------------------------- sections */
 
+function yearOf(periodText: string, firstDate?: string) {
+  const fromPeriod = periodText.match(/\d{4}/);
+  if (fromPeriod) return fromPeriod[0];
+  return firstDate?.slice(0, 4) || "";
+}
+
 function inPeriod(date: string, from: string | null, to: string | null) {
   return (!from || date >= from) && (!to || date <= to);
 }
@@ -133,7 +143,9 @@ function daySections(
   for (const [date, list] of byDate) {
     const first = list[0];
     const openingBalance = first.balance - (first.moneyIn - first.moneyOut);
-    const lines: BookLine[] = [{ kind: "opening", balance: openingBalance }];
+    const lines: BookLine[] = [
+      { kind: "opening", balance: openingBalance, label: "Start of day" },
+    ];
     let moneyIn = 0;
     let moneyOut = 0;
     list.forEach((entry, i) => {
@@ -159,7 +171,10 @@ function daySections(
       kind: "day",
       key: `d:${today}`,
       date: today,
-      lines: [{ kind: "opening", balance }, { kind: "blank-day" }],
+      lines: [
+        { kind: "opening", balance, label: "Start of day" },
+        { kind: "blank-day" },
+      ],
     });
   }
   sections.sort((a, b) =>
@@ -193,6 +208,8 @@ export function accountBookModel(
     summary: {
       title: ledger.account.name,
       subtitle: `${typeLabel} · ${periodText}`,
+      yearLabel: yearOf(periodText, entries[0]?.tx.date),
+      openedOn: entries[0]?.tx.date ?? null,
       currency: ledger.account.currency,
       opening: ledger.opening,
       closing: ledger.closing,
@@ -279,17 +296,20 @@ export function consolidatedBookModel(
     });
   }
 
-  const sections: BookSection[] = [];
+  const sections: BookSection[] = [
+    ...daySections(entries, today, period, ledger.openingWorth),
+  ];
   if (balanceLines.length) {
     sections.push({ kind: "balances", key: "balances", lines: balanceLines });
   }
-  sections.push(...daySections(entries, today, period, ledger.openingWorth));
 
   return {
     sections,
     summary: {
       title: "All accounts",
-      subtitle: `Consolidated · ${periodText}`,
+      subtitle: periodText,
+      yearLabel: yearOf(periodText, entries[0]?.tx.date),
+      openedOn: entries[0]?.tx.date ?? null,
       currency: baseCurrency,
       opening: ledger.openingWorth,
       closing: ledger.closingWorth,

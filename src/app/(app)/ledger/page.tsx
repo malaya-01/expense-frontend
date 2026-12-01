@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Bookmark,
@@ -18,6 +17,7 @@ import {
   Download,
   List,
   Plus,
+  Table2,
   Type,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -53,7 +53,6 @@ import {
   balanceWording,
   buildAccountLedger,
   buildConsolidatedLedger,
-  type LedgerPeriod,
 } from "@/lib/ledger/ledger";
 import {
   accountBookModel,
@@ -71,21 +70,18 @@ import {
   LEDGER_FONTS,
   ledgerFont,
 } from "@/lib/ledger/fonts";
-import { hasInAppHistory } from "@/lib/native/back-history";
+import { LedgerDigital } from "@/components/ledger/ledger-digital";
+import {
+  ensureLedgerBook,
+  listLedgerBooks,
+  localLedgerNotes,
+  saveLedgerNote,
+  syncLedgerNotes,
+} from "@/lib/api/ledger-notes";
 import { cn } from "@/lib/cn";
-import { formatDate, formatNumber, todayISO } from "@/lib/format";
+import { formatNumber, todayISO } from "@/lib/format";
 import { timeFromPaidAt } from "@/lib/receipts/defaults-from-parse";
 import type { FinancialContainer, LedgerTransaction } from "@/types";
-
-type PeriodId = "this-month" | "last-month" | "3-months" | "this-year" | "all";
-
-const PERIODS: Array<{ id: PeriodId; label: string }> = [
-  { id: "this-month", label: "This month" },
-  { id: "last-month", label: "Last month" },
-  { id: "3-months", label: "3 months" },
-  { id: "this-year", label: "This year" },
-  { id: "all", label: "All time" },
-];
 
 type Tone = "paper" | "white" | "sepia" | "night";
 
@@ -114,38 +110,10 @@ const FONT_KEY = "opal.ledger.font";
 const HINT_KEY = "opal.ledger.tap-hint";
 const MARKS_KEY = "opal.ledger.marks.";
 const PLACE_KEY = "opal.ledger.place.";
-const NOTES_KEY = "opal.ledger.notes.";
+/** ISO A4, width over height. The visual book is this shape, not a screen widget. */
+const A4 = 210 / 297;
 /** Phones and tablets read the book full-screen, like the Kindle app. */
 const PHONE_QUERY = "(max-width: 767px), (pointer: coarse) and (max-width: 1366px)";
-
-function iso(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function periodRange(id: PeriodId): LedgerPeriod {
-  const today = new Date(`${todayISO()}T00:00:00`);
-  const y = today.getFullYear();
-  const m = today.getMonth();
-  switch (id) {
-    case "this-month":
-      return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
-    case "last-month":
-      return { from: iso(new Date(y, m - 1, 1)), to: iso(new Date(y, m, 0)) };
-    case "3-months":
-      return { from: iso(new Date(y, m - 2, 1)), to: iso(new Date(y, m + 1, 0)) };
-    case "this-year":
-      return { from: iso(new Date(y, 0, 1)), to: iso(new Date(y, 11, 31)) };
-    default:
-      return { from: null, to: null };
-  }
-}
-
-function periodText(period: LedgerPeriod) {
-  if (!period.from && !period.to) return "All time";
-  return `${period.from ? formatDate(period.from) : "Start"} – ${
-    period.to ? formatDate(period.to) : "Today"
-  }`;
-}
 
 function flowText(tx: LedgerTransaction) {
   if (tx.type === "transfer") {
@@ -243,24 +211,47 @@ type Layout = { geom: PageGeom; spread: boolean };
  *  page fills the screen, and a tablet on its side shows two pages like
  *  Kindle; on a desk the book keeps book proportions and opens as a spread
  *  when it fits. */
+function fitA4(maxW: number, maxH: number) {
+  let pageH = Math.max(1, maxH);
+  let pageW = Math.round(pageH * A4);
+  if (pageW > maxW) {
+    pageW = maxW;
+    pageH = Math.round(pageW / A4);
+  }
+  return {
+    pageW: Math.max(260, Math.round(pageW)),
+    pageH: Math.max(360, Math.round(pageH)),
+  };
+}
+
 function computeLayout(w: number, h: number, phone: boolean, size: number, fontScale: number): Layout {
   if (phone) {
-    const spread = w > h && w >= 880;
-    const pageW = spread ? Math.floor(w / 2) : w;
-    return { geom: pageGeometry(pageW, h, pageW < 520 || h < 600, size, fontScale), spread };
+    const spread = w > h && w >= 900;
+    const maxW = spread ? Math.floor(w / 2) : w;
+    const page = fitA4(maxW, h);
+    if (!spread && page.pageH < h * 0.72) {
+      return { geom: pageGeometry(w, h, true, size, fontScale), spread: false };
+    }
+    return {
+      geom: pageGeometry(page.pageW, page.pageH, page.pageW < 420, size, fontScale),
+      spread,
+    };
   }
-  const pageH = Math.max(440, Math.min(h - 48, 1040));
-  let pageW = Math.round(pageH * 0.74);
-  const arrows = 2 * 56;
-  const spread = w - arrows >= pageW * 2 + 40;
-  if (!spread) pageW = Math.max(300, Math.min(pageW, w - arrows - 40));
-  return { geom: pageGeometry(pageW, pageH, false, size, fontScale), spread };
+  const arrows = 88;
+  const maxH = Math.max(1, h);
+  const room = Math.max(280, w - arrows);
+  const leaf = fitA4(Math.floor((room - 16) / 2), maxH);
+  const spread = leaf.pageW >= 340 && leaf.pageW * 2 + 16 <= room;
+  const page = spread ? leaf : fitA4(Math.min(room, 794), maxH);
+  return {
+    geom: pageGeometry(page.pageW, page.pageH, page.pageW < 400, size, fontScale),
+    spread,
+  };
 }
 
 type Mark = { sectionKey: string; firstEntry: number };
 
 export default function LedgerPage() {
-  const router = useRouter();
   const { user } = useAuth();
   const { showToast } = useToast();
   const { openEditTransactionModal, openTransactionModal } = useTransactionModal();
@@ -269,7 +260,9 @@ export default function LedgerPage() {
   const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [accountId, setAccountId] = useState<string>(ALL);
-  const [periodId, setPeriodId] = useState<PeriodId>("this-month");
+  const [view, setView] = useState<"ledger" | "book">("ledger");
+  const [bookYear, setBookYear] = useState(() => Number(todayISO().slice(0, 4)));
+  const [knownYears, setKnownYears] = useState<number[]>([]);
   const [selected, setSelected] = useState<LedgerTransaction | null>(null);
   const [contentsOpen, setContentsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -325,40 +318,52 @@ export default function LedgerPage() {
 
   /* ------------------------------------------------------------ the book */
 
-  const period = useMemo(() => periodRange(periodId), [periodId]);
-  const pText = periodText(period);
+  const bookPeriod = useMemo(
+    () => ({ from: `${bookYear}-01-01`, to: `${bookYear}-12-31` }),
+    [bookYear],
+  );
+  const bookText = String(bookYear);
+  const noteScope = accountId === ALL ? "all" : accountId;
+  const years = useMemo(() => {
+    const set = new Set<number>([bookYear, Number(today.slice(0, 4)), ...knownYears]);
+    for (const tx of transactions) {
+      const y = Number(String(tx.date).slice(0, 4));
+      if (y >= 1970 && y <= 2200) set.add(y);
+    }
+    return [...set].sort((a, b) => b - a);
+  }, [transactions, bookYear, knownYears, today]);
   const account = accounts.find((a) => a.id === accountId) || null;
   const netWorthNow = useMemo(
     () => summarizeTwin(accounts, baseCurrency).netWorth,
     [accounts, baseCurrency],
   );
   const accountLedger = useMemo(
-    () => (account ? buildAccountLedger(account, transactions, period) : null),
-    [account, transactions, period],
+    () => (account ? buildAccountLedger(account, transactions, bookPeriod) : null),
+    [account, transactions, bookPeriod],
   );
   const consolidated = useMemo(
     () =>
       account
         ? null
-        : buildConsolidatedLedger(accounts, transactions, period, netWorthNow),
-    [account, accounts, transactions, period, netWorthNow],
+        : buildConsolidatedLedger(accounts, transactions, bookPeriod, netWorthNow),
+    [account, accounts, transactions, bookPeriod, netWorthNow],
   );
 
   const model = useMemo(() => {
     if (accountLedger) {
       return accountBookModel(
         accountLedger,
-        pText,
+        bookText,
         today,
-        period,
+        bookPeriod,
         getContainerMeta(accountLedger.account.type).label,
       );
     }
     if (consolidated) {
-      return consolidatedBookModel(consolidated, accounts, baseCurrency, pText, today, period);
+      return consolidatedBookModel(consolidated, accounts, baseCurrency, bookText, today, bookPeriod);
     }
     return null;
-  }, [accountLedger, consolidated, accounts, baseCurrency, pText, today, period]);
+  }, [accountLedger, consolidated, accounts, baseCurrency, bookText, today, bookPeriod]);
 
   const layout = useMemo(
     () => (stage && phone !== null ? computeLayout(stage.w, stage.h, phone, size, hand.scale) : null),
@@ -376,7 +381,7 @@ export default function LedgerPage() {
   const [index, setIndex] = useState(0);
   const anchor = useRef<BookAnchor | null>(null);
   const placed = useRef<{ key: string; pages: BookPage[]; step: number } | null>(null);
-  const bookKey = `${accountId}|${periodId}`;
+  const bookKey = `${accountId}|${bookYear}`;
   const align = useCallback((i: number, s: number) => Math.max(0, i - (i % s)), []);
 
   const goTo = useCallback(
@@ -401,11 +406,11 @@ export default function LedgerPage() {
     if (!prev || prev.key !== bookKey) {
       const saved = readStored<{ day: string; anchor: BookAnchor }>(PLACE_KEY + bookKey);
       const resumed = saved?.day === today ? findAnchor(pages, saved.anchor) : -1;
-      let todayLast = -1;
+      let firstDay = -1;
       pages.forEach((p, i) => {
-        if (p.kind === "day" && p.date === today) todayLast = i;
+        if (firstDay < 0 && p.kind === "day") firstDay = i;
       });
-      next = resumed >= 0 ? resumed : todayLast >= 0 ? todayLast : pages.length - 1;
+      next = resumed >= 0 ? resumed : firstDay >= 0 ? firstDay : 0;
     } else {
       const found = findAnchor(pages, anchor.current);
       next = found >= 0 ? found : Math.min(index, pages.length - 1);
@@ -464,12 +469,31 @@ export default function LedgerPage() {
 
   /* --------------------------------------------------------------- notes */
 
-  // kept per account (or "all"), keyed by date#part so a page keeps its note
-  const notesKey = NOTES_KEY + accountId;
+  // Notes belong to this year's book. The device shows them at once; the
+  // server keeps them in ledger_books / ledger_book_notes.
   const [notes, setNotes] = useState<PageNotes>({});
   useEffect(() => {
-    setNotes(readStored<PageNotes>(notesKey) ?? {});
-  }, [notesKey]);
+    if (view !== "book") return;
+    let cancel = false;
+    setNotes(localLedgerNotes(noteScope, bookYear));
+    void (async () => {
+      try {
+        const [rows, synced] = await Promise.all([
+          listLedgerBooks(noteScope),
+          syncLedgerNotes(noteScope, bookYear),
+        ]);
+        if (cancel) return;
+        setKnownYears(rows.map((row) => Number(row.year)));
+        setNotes(synced);
+        await ensureLedgerBook(noteScope, bookYear);
+      } catch {
+        /* still readable from this device */
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [view, noteScope, bookYear]);
 
   const writeNote = useCallback(
     (page: Exclude<BookPage, { kind: "title" }>, body: string) => {
@@ -478,9 +502,10 @@ export default function LedgerPage() {
       for (const k of keys.slice(1)) delete next[k];
       if (!body.trim()) delete next[keys[0]];
       setNotes(next);
-      writeStored(notesKey, next);
+      void saveLedgerNote(noteScope, bookYear, keys[0], body);
+      for (const k of keys.slice(1)) void saveLedgerNote(noteScope, bookYear, k, "");
     },
-    [notes, notesKey],
+    [notes, noteScope, bookYear],
   );
 
   const noteOf = useCallback(
@@ -526,10 +551,7 @@ export default function LedgerPage() {
     else goTo(pages.length - 1);
   };
 
-  const leave = () => {
-    if (hasInAppHistory() || window.history.length > 1) router.back();
-    else router.push("/dashboard");
-  };
+  const leave = () => setView("ledger");
 
   /* ------------------------------------------------------------ export */
 
@@ -564,7 +586,7 @@ export default function LedgerPage() {
         ]);
       }
     }
-    const name = `opal-ledger-${account ? account.name : "all-accounts"}-${periodId}.csv`;
+    const name = `opal-ledger-${account ? account.name : "all-accounts"}-${bookYear}.csv`;
     try {
       const saved = await saveTextFile(
         name,
@@ -606,7 +628,7 @@ export default function LedgerPage() {
         pageNo={i + 1}
         pageCount={pages.length}
         owner={owner}
-        periodText={pText}
+        periodText={bookText}
         today={today}
         marked={markedPages.has(i)}
         onWrite={writeEntry}
@@ -633,21 +655,21 @@ export default function LedgerPage() {
     </>
   );
 
-  const periodChips = (
+  const yearChips = (
     <div className="flex gap-1.5 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {PERIODS.map((p) => (
+      {years.map((year) => (
         <button
-          key={p.id}
+          key={year}
           type="button"
-          onClick={() => setPeriodId(p.id)}
+          onClick={() => setBookYear(year)}
           className={cn(
             "shrink-0 rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors ds-focus",
-            periodId === p.id
+            bookYear === year
               ? "bg-[var(--ds-gray-1000)] text-[var(--ds-primary-foreground)]"
               : "bg-[var(--ds-background-elevated)] text-[var(--ds-gray-900)] ds-border",
           )}
         >
-          {p.label}
+          {year}
         </button>
       ))}
     </div>
@@ -712,7 +734,7 @@ export default function LedgerPage() {
             >
               {accountOptions}
             </Select>
-            {periodChips}
+            {yearChips}
           </section>
           <section className="space-y-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--ds-gray-700)]">Page colour</h3>
@@ -880,6 +902,22 @@ export default function LedgerPage() {
     </>
   );
 
+  if (view === "ledger") {
+    return (
+      <LedgerDigital
+        accounts={accounts}
+        transactions={transactions}
+        loading={loading}
+        accountId={accountId}
+        onAccount={chooseAccount}
+        onOpenBook={(year) => {
+          setBookYear(year);
+          setView("book");
+        }}
+      />
+    );
+  }
+
   if (phone === null) return null;
 
   /* ------------------------------------------- phone: Kindle, full screen */
@@ -919,7 +957,7 @@ export default function LedgerPage() {
           )}
         >
           <div className="flex h-14 items-center gap-1 px-1.5">
-            <button type="button" className={iconBtn} onClick={leave} aria-label="Close the ledger">
+            <button type="button" className={iconBtn} onClick={leave} aria-label="Back to the ledger">
               <ArrowLeft size={20} />
             </button>
             <button
@@ -930,7 +968,7 @@ export default function LedgerPage() {
               <span className="block truncate text-[14px] font-semibold text-[var(--ds-gray-1000)]">
                 {model?.summary.title ?? "Ledger"}
               </span>
-              <span className="block truncate text-[11px] text-[var(--ds-gray-700)]">{pText}</span>
+              <span className="block truncate text-[11px] text-[var(--ds-gray-700)]">{bookText}</span>
             </button>
             <button type="button" className={iconBtn} onClick={goToday} aria-label="Today's page">
               <CalendarDays size={19} />
@@ -980,13 +1018,13 @@ export default function LedgerPage() {
 
   return (
     <div
-      className="lb-root flex h-full flex-col"
+      className="lb-root fixed inset-x-0 bottom-0 top-[calc(48px+env(safe-area-inset-top))] z-20 flex flex-col bg-[var(--ds-background)] md:left-[var(--app-sidebar-offset)]"
       data-tone={tone}
       data-paper={paper}
       style={{ ["--lb-hand-face" as string]: hand.css }}
     >
       <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
-        <h1 className="mr-1 text-[17px] font-semibold text-[var(--ds-gray-1000)]">Ledger</h1>
+        <h1 className="mr-1 text-[17px] font-semibold text-[var(--ds-gray-1000)]">{bookYear} book</h1>
         <div className="w-[min(100%,280px)]">
           <Select
             aria-label="Account"
@@ -997,8 +1035,12 @@ export default function LedgerPage() {
             {accountOptions}
           </Select>
         </div>
-        <div className="min-w-0 max-w-full">{periodChips}</div>
+        <div className="min-w-0 max-w-full">{yearChips}</div>
         <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => setView("ledger")} title="Back to the ledger">
+            <Table2 size={14} />
+            Ledger
+          </Button>
           <Button variant="ghost" size="sm" onClick={goToday} title="Today's page">
             <CalendarDays size={14} />
             Today
@@ -1087,7 +1129,7 @@ export default function LedgerPage() {
 function describePage(page: BookPage | undefined): string {
   if (!page) return "";
   if (page.kind === "title") return "Title page";
-  if (page.kind === "balances") return "Account balances";
+  if (page.kind === "balances") return "Closing balances";
   const date = `${weekday(page.date, "short")}, ${longDate(page.date)}`;
   return page.parts > 1 ? `${date} · ${page.part}/${page.parts}` : date;
 }
@@ -1141,7 +1183,7 @@ function ContentsDrawer({
         return;
       }
       if (page.kind === "balances") {
-        out.push({ key: page.key, label: "Account balances", sub: "", month: null, first: i, last: i, isToday: false });
+        out.push({ key: page.key, label: "Closing balances", sub: "", month: null, first: i, last: i, isToday: false });
         return;
       }
       const total = [...pages.slice(i, i + page.parts)]
