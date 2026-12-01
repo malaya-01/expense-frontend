@@ -1,34 +1,46 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import {
+  Architects_Daughter,
   Archivo,
   Atkinson_Hyperlegible_Next,
   Azeret_Mono,
   Bodoni_Moda,
+  Caveat,
   Cormorant_Garamond,
   Cutive_Mono,
   DM_Mono,
   DM_Sans,
+  Dancing_Script,
   Fira_Code,
   Fraunces,
   Geist,
   Geist_Mono,
+  Gloria_Hallelujah,
+  Handlee,
+  Homemade_Apple,
   IBM_Plex_Mono,
   IBM_Plex_Sans,
   Inconsolata,
+  Indie_Flower,
   Inter,
   JetBrains_Mono,
+  Just_Another_Hand,
+  Kalam,
   Lora,
   Manrope,
   Martian_Mono,
   Merriweather,
+  Nanum_Pen_Script,
   Newsreader,
   Outfit,
   Oxygen_Mono,
   PT_Mono,
+  Patrick_Hand,
   Plus_Jakarta_Sans,
   Red_Hat_Mono,
   Roboto_Mono,
+  Shadows_Into_Light,
   Sora,
   Source_Code_Pro,
   Space_Grotesk,
@@ -300,7 +312,104 @@ const fontOxygenMono = Oxygen_Mono({
   variable: "--font-face-oxygen-mono",
 });
 
+/** Handwriting for the ledger book (src/lib/ledger/fonts.ts). */
+const fontHand = Caveat({
+  subsets: ["latin"],
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand",
+});
+
+const fontHandPatrick = Patrick_Hand({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-patrick",
+});
+const fontHandKalam = Kalam({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-kalam",
+});
+const fontHandIndie = Indie_Flower({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-indie",
+});
+const fontHandShadows = Shadows_Into_Light({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-shadows",
+});
+const fontHandGloria = Gloria_Hallelujah({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-gloria",
+});
+const fontHandArchitects = Architects_Daughter({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-architects",
+});
+const fontHandHandlee = Handlee({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-handlee",
+});
+const fontHandNanum = Nanum_Pen_Script({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-nanum",
+});
+const fontHandApple = Homemade_Apple({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-apple",
+});
+const fontHandJust = Just_Another_Hand({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-just",
+});
+const fontHandDancing = Dancing_Script({
+  subsets: ["latin"],
+  display: "swap",
+  preload: false,
+  variable: "--font-face-hand-dancing",
+});
+
 const fontVariables = [
+  fontHand,
+  fontHandPatrick,
+  fontHandKalam,
+  fontHandIndie,
+  fontHandShadows,
+  fontHandGloria,
+  fontHandArchitects,
+  fontHandHandlee,
+  fontHandNanum,
+  fontHandApple,
+  fontHandJust,
+  fontHandDancing,
   fontJakarta,
   fontGeist,
   fontInter,

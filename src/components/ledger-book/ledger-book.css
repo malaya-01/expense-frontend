@@ -1,0 +1,675 @@
+/*
+ * The ledger book. Paper, print and handwriting follow the Groundwork
+ * notebook pages; the reader around them behaves like Kindle.
+ * Every class is prefixed `lb-` so nothing leaks into the rest of the app.
+ */
+
+/* ------------------------------------------------------------ page tones */
+.lb-root {
+  --lb-paper: #f7f2e9;
+  --lb-paper-edge: #efe9da;
+  --lb-print: #1d1c1a;
+  --lb-label: #6f6a5e;
+  --lb-ink: #23358f;
+  --lb-ink-soft: #5a68ad;
+  --lb-ink-red: #a3261f;
+  --lb-ink-green: #1f6b3b;
+  --lb-rule: #d9d2c1;
+  --lb-rule-strong: #2a2a2a;
+  --lb-col: #e6dfcf;
+  --lb-margin: #d88a84;
+  --lb-dot: #cfc7b4;
+  --lb-ribbon: #23358f;
+  --lb-grain: 0.09;
+  --lb-binding: rgba(60, 42, 16, 0.2);
+  --lb-hand-face: var(--font-face-hand);
+  --lb-hand: var(--lb-hand-face), "Caveat", "Segoe Print", "Bradley Hand", cursive;
+  --lb-sans: ui-sans-serif, system-ui, "Segoe UI", Inter, sans-serif;
+}
+.lb-root[data-tone="white"] {
+  --lb-paper: #fdfdfb;
+  --lb-paper-edge: #f1f1ee;
+  --lb-rule: #dcdde3;
+  --lb-col: #e9e9ee;
+  --lb-margin: #e3a19c;
+  --lb-dot: #cdced6;
+  --lb-grain: 0.03;
+  --lb-binding: rgba(30, 30, 40, 0.12);
+}
+.lb-root[data-tone="sepia"] {
+  --lb-paper: #f1e3c6;
+  --lb-paper-edge: #e6d4b0;
+  --lb-print: #3b2d1c;
+  --lb-label: #7a6448;
+  --lb-ink: #4a2f17;
+  --lb-ink-soft: #7c5a3a;
+  --lb-rule: #d6c19b;
+  --lb-col: #e2cfaa;
+  --lb-margin: #c98a6f;
+  --lb-dot: #c4ad84;
+  --lb-ribbon: #7a2e1c;
+  --lb-grain: 0.12;
+  --lb-binding: rgba(80, 50, 15, 0.25);
+}
+.lb-root[data-tone="night"] {
+  --lb-paper: #1b1a18;
+  --lb-paper-edge: #141311;
+  --lb-print: #e6e1d6;
+  --lb-label: #9a9486;
+  --lb-ink: #a9b8f2;
+  --lb-ink-soft: #7f8cc2;
+  --lb-ink-red: #f08a80;
+  --lb-ink-green: #7fd19b;
+  --lb-rule: #35322c;
+  --lb-rule-strong: #8f897c;
+  --lb-col: #2b2925;
+  --lb-margin: #7a3b37;
+  --lb-dot: #3f3b34;
+  --lb-ribbon: #7f8cc2;
+  --lb-grain: 0.05;
+  --lb-binding: rgba(0, 0, 0, 0.45);
+}
+
+/* --------------------------------------------------------------- paper */
+.lb-paper {
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: var(--lb-print);
+  font-family: var(--lb-sans);
+  background-color: var(--lb-paper);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.25 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(120% 90% at 50% 45%, transparent 62%, rgba(150, 120, 70, 0.1));
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lb-root[data-tone="night"] .lb-paper,
+.lb-root[data-tone="white"] .lb-paper {
+  background-image: radial-gradient(120% 90% at 50% 45%, transparent 62%, rgba(0, 0, 0, 0.06));
+}
+/* the binding: the paper curves into the gutter (left of a right-hand page) */
+.lb-paper::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 46px;
+  pointer-events: none;
+  background: linear-gradient(to right, var(--lb-binding), transparent 70%);
+}
+.lb-paper.is-verso::before {
+  inset: 0 0 0 auto;
+  background: linear-gradient(to left, var(--lb-binding), transparent 70%);
+}
+.lb-paper > * { flex: none; min-width: 0; position: relative; }
+
+/* ---------------------------------------------------------------- print */
+.lb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  border-bottom: 2px solid var(--lb-rule-strong);
+  padding-bottom: 6px;
+  box-sizing: border-box;
+}
+.lb-kicker {
+  font-size: 9.5px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--lb-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lb-title {
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: var(--lb-print);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lb-title small {
+  font-size: 0.5em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lb-label);
+  margin-left: 0.6em;
+}
+.lb-meta {
+  flex: none;
+  text-align: right;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--lb-label);
+  white-space: nowrap;
+}
+.lb-meta b {
+  display: block;
+  color: var(--lb-print);
+  font-size: 12.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.lb-foot {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  border-top: 1px solid var(--lb-rule);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--lb-label);
+  box-sizing: border-box;
+}
+.lb-foot > :first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-foot > :last-child { text-align: right; }
+.lb-foot.is-short { grid-template-columns: minmax(0, 1fr) auto; }
+.lb-num {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--lb-print);
+  font-variant-numeric: tabular-nums;
+}
+.lb-paper.is-verso .lb-foot > :first-child { order: 3; text-align: right; }
+.lb-paper.is-verso .lb-foot > :last-child { order: -1; text-align: left; }
+
+/* ---------------------------------------------------------- the ruling */
+.lb-table {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+}
+.lb-cols,
+.lb-line {
+  display: grid;
+  grid-template-columns: var(--lb-grid);
+}
+/* vertical rulings, printed through the whole page */
+.lb-rules {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lb-rules > span { border-left: 1px solid var(--lb-col); }
+.lb-rules > span:first-child { border-left: 0; }
+/* the red double margin before the particulars */
+.lb-rules > span.lb-margin-r { border-right: 3px double var(--lb-margin); }
+.lb-rules > span.lb-margin-l { border-left: 3px double var(--lb-margin); }
+.lb-rules > span.lb-margin-l + span { border-left: 1px solid var(--lb-col); }
+.lb-colhead {
+  border-bottom: 1.5px solid var(--lb-rule-strong);
+  box-sizing: border-box;
+}
+.lb-colhead > span {
+  align-self: end;
+  padding: 0 6px 3px;
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--lb-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lb-colhead > span.r { text-align: right; }
+.lb-lines {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-image: linear-gradient(to bottom, transparent calc(var(--lb-lh) - 1px), var(--lb-rule) calc(var(--lb-lh) - 1px));
+  background-size: 100% var(--lb-lh);
+}
+
+/* Dotted paper, as on the notebook's notes pages: one row of dots per line,
+   on the line the writing sits on. Columns are ruled faintly by hand. */
+.lb-root[data-paper="dotted"] .lb-lines {
+  background-image: radial-gradient(circle at 11px calc(100% - 1.5px), var(--lb-dot) 1px, transparent 1.4px);
+  background-size: 22px var(--lb-lh);
+}
+.lb-root[data-paper="dotted"] .lb-rules > span { border-left-color: color-mix(in srgb, var(--lb-col) 75%, transparent); }
+.lb-root[data-paper="dotted"] .lb-rules > span.lb-margin-r { border-right: 1px solid var(--lb-col); }
+.lb-root[data-paper="dotted"] .lb-rules > span.lb-margin-l { border-left: 0; }
+.lb-root[data-paper="dotted"] .lb-colhead { border-bottom-width: 1px; }
+
+/* Kindle's bookmark: a ribbon hanging from the top corner of the page */
+.lb-paper > .lb-ribbon {
+  position: absolute;
+  top: 0;
+  right: 12px;
+  width: 18px;
+  height: 40px;
+  background: var(--lb-ribbon);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  pointer-events: none;
+}
+.lb-paper.is-verso > .lb-ribbon { right: auto; left: 12px; }
+.lb-paper.is-marked .lb-meta { padding-right: 30px; }
+.lb-paper.is-marked.is-verso .lb-meta { padding-right: 0; }
+.lb-paper.is-marked.is-verso .lb-head > :first-child { padding-left: 30px; }
+
+/* ---------------------------------------------------------- handwriting */
+.lb-line { position: relative; grid-auto-rows: var(--lb-lh); }
+.lb-line > * {
+  min-width: 0;
+  padding: 0 6px;
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: calc(var(--lb-lh) * 0.1);
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.lb-hand {
+  font-family: var(--lb-hand);
+  font-size: var(--lb-hand-size);
+  line-height: 1;
+  color: var(--lb-ink);
+}
+.lb-hand.soft {
+  color: var(--lb-ink-soft);
+  font-size: calc(var(--lb-hand-size) * 0.8);
+}
+/* handwriting leans past its letters' boxes: room so the last letter isn't clipped */
+.lb-trunc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.2em 0.22em 0 0; }
+.lb-amt { padding-right: calc(6px + 0.12em); }
+.lb-amt { justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.lb-amt.in { color: var(--lb-ink-green); }
+.lb-neg { color: var(--lb-ink-red); }
+.lb-print-label {
+  font-family: var(--lb-sans);
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--lb-print);
+}
+.lb-print-label small { font-weight: 500; letter-spacing: 0.06em; color: var(--lb-label); margin-left: 6px; text-transform: none; font-size: 10.5px; }
+/* totals: a single line above, a double line below */
+.lb-line.is-total .lb-amt > span,
+.lb-line.is-networth .lb-amt > span {
+  border-top: 1px solid var(--lb-ink);
+  border-bottom: 3px double var(--lb-ink);
+  padding: 1px 0 0;
+  line-height: 0.95;
+}
+.lb-line.is-cf .lb-amt > span { border-top: 1px solid var(--lb-ink-soft); padding-top: 1px; line-height: 0.95; }
+.lb-tap { cursor: pointer; }
+.lb-tap:hover { background: color-mix(in srgb, var(--lb-ink) 5%, transparent); }
+.lb-tap:active { background: color-mix(in srgb, var(--lb-ink) 9%, transparent); }
+.lb-pending { color: var(--lb-label); font-family: var(--lb-sans); font-size: 10px; margin-left: 6px; letter-spacing: 0.04em; }
+.lb-write {
+  font-family: var(--lb-hand);
+  font-size: calc(var(--lb-hand-size) * 0.95);
+  color: var(--lb-ink);
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--lb-ink) 45%, transparent);
+  border-radius: 6px;
+  padding: 0 10px;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.lb-write:hover { background: color-mix(in srgb, var(--lb-ink) 6%, transparent); }
+
+/* ---------------------------------------------------------- page notes */
+.lb-notes {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.lb-notes-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--lb-print);
+  border-bottom: 1.5px solid var(--lb-rule-strong);
+  box-sizing: border-box;
+}
+.lb-notes-head::after {
+  content: "";
+  flex: 1;
+  border-top: 1.5px solid var(--lb-rule);
+}
+.lb-note-area {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, transparent calc(var(--lb-lh) - 1px), var(--lb-rule) calc(var(--lb-lh) - 1px));
+  background-size: 100% var(--lb-lh);
+  background-attachment: local;
+  font-family: var(--lb-hand);
+  font-size: var(--lb-hand-size);
+  line-height: var(--lb-lh);
+  color: var(--lb-ink);
+  -webkit-user-select: text;
+  user-select: text;
+  caret-color: var(--lb-ink);
+}
+.lb-root[data-paper="dotted"] .lb-note-area {
+  background-image: radial-gradient(circle at 11px calc(100% - 1.5px), var(--lb-dot) 1px, transparent 1.4px);
+  background-size: 22px var(--lb-lh);
+}
+.lb-note-area::placeholder {
+  color: color-mix(in srgb, var(--lb-label) 70%, transparent);
+  font-family: var(--lb-sans);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.lb-note-area:focus {
+  background-color: color-mix(in srgb, var(--lb-ink) 3%, transparent);
+}
+.lb-note-area.is-empty {
+  color: color-mix(in srgb, var(--lb-label) 75%, transparent);
+  font-family: var(--lb-sans);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.lb-note-area.lb-tap {
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding-top: 2px;
+}
+/* the sheet you write notes in on a phone (keyboard away from the page) */
+.lb-note-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lb-note-sheet .lb-note-area {
+  border-radius: 8px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--lb-rule-strong) 35%, transparent);
+}
+
+/* ---------------------------------------------------------- title page */
+.lb-title-page {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+}
+.lb-big {
+  text-align: center;
+  font-weight: 800;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  color: var(--lb-print);
+  line-height: 1;
+}
+.lb-double {
+  border-top: 3px double var(--lb-rule-strong);
+}
+.lb-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  border-bottom: 1px solid var(--lb-rule);
+  padding-bottom: 3px;
+  min-width: 0;
+}
+.lb-field > .lb-label {
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--lb-label);
+  white-space: nowrap;
+  padding-bottom: 3px;
+}
+.lb-field > .lb-hand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-box {
+  border: 2px solid var(--lb-rule-strong);
+  border-radius: 10px;
+  padding: 6px 14px;
+}
+.lb-box-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--lb-rule);
+  padding: 4px 0 3px;
+}
+.lb-box-row:last-child { border-bottom: 0; }
+.lb-box-row > .lb-label {
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--lb-label);
+  white-space: nowrap;
+}
+.lb-hint {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--lb-label);
+}
+
+/* ---------------------------------------------------------- the reader */
+.lb-viewport {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.lb-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  will-change: transform;
+  background: var(--lb-paper);
+}
+.lb-view.is-next { z-index: 1; }
+.lb-view.is-cur { z-index: 2; }
+.lb-view.is-prev { z-index: 3; }
+/* the page that's sliding casts a shadow on the one beneath, like Kindle */
+.lb-view.is-moving { box-shadow: 10px 0 22px -6px rgba(0, 0, 0, 0.38), 2px 0 3px -1px rgba(0, 0, 0, 0.18); }
+.lb-view.is-hidden { visibility: hidden; }
+.lb-view.is-settling { transition: transform 300ms cubic-bezier(0.22, 0.61, 0.36, 1); }
+/* the fold between the two pages of a spread */
+.lb-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(to right, transparent, rgba(40, 26, 6, 0.10) 38%, rgba(40, 26, 6, 0.28) 50%, rgba(40, 26, 6, 0.10) 62%, transparent);
+}
+.lb-root[data-tone="night"] .lb-spine {
+  background: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.3) 38%, rgba(0, 0, 0, 0.6) 50%, rgba(0, 0, 0, 0.3) 62%, transparent);
+}
+
+/* the bound book on a desk (wide screens) */
+.lb-book {
+  position: relative;
+}
+.lb-cover {
+  position: absolute;
+  inset: -12px -16px -16px -16px;
+  border-radius: 10px;
+  background-color: hsl(152 22% 17%);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.35 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.07), transparent 45%, rgba(0, 0, 0, 0.35));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 40px 80px -30px rgba(0, 0, 0, 0.7),
+    0 14px 28px rgba(0, 0, 0, 0.35);
+}
+.lb-cover.single { inset: -12px -17px -16px -14px; border-radius: 4px 11px 11px 4px; }
+.lb-cover.single::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 16px;
+  border-radius: 4px 0 0 4px;
+  background: linear-gradient(to right, hsl(152 26% 9%), rgba(255, 255, 255, 0.06) 55%, rgba(0, 0, 0, 0.35) 80%, transparent);
+}
+/* the page block: edges of the sheets underneath */
+.lb-block {
+  position: absolute;
+  inset: 2px -6px -6px -6px;
+  border-radius: 2px;
+  background: #d8ceb8;
+  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.35);
+}
+.lb-block.single { inset: 2px -6px -6px 0; }
+.lb-block::before,
+.lb-block::after { content: ""; position: absolute; }
+.lb-block::before {
+  inset: 0 0 6px auto;
+  width: 6px;
+  background: repeating-linear-gradient(to right, #f2ecdf 0 0.6px, #cfc4ac 0.6px 1.5px);
+}
+.lb-block::after {
+  inset: auto 6px 0 6px;
+  height: 6px;
+  background: repeating-linear-gradient(to bottom, #f2ecdf 0 0.6px, #cfc4ac 0.6px 1.5px);
+}
+.lb-root[data-tone="night"] .lb-block { background: #2a2824; }
+.lb-root[data-tone="night"] .lb-block::before { background: repeating-linear-gradient(to right, #3a3731 0 0.6px, #24221e 0.6px 1.5px); }
+.lb-root[data-tone="night"] .lb-block::after { background: repeating-linear-gradient(to bottom, #3a3731 0 0.6px, #24221e 0.6px 1.5px); }
+
+/* Kindle chrome on phones: bars that slide in over the page */
+.lb-chrome-top,
+.lb-chrome-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  transition: transform 220ms ease, opacity 220ms ease;
+}
+.lb-chrome-top { top: 0; }
+.lb-chrome-bottom { bottom: 0; }
+.lb-chrome-top.is-hidden { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+.lb-chrome-bottom.is-hidden { transform: translateY(100%); opacity: 0; pointer-events: none; }
+
+/* Kindle's reading progress under the page while the menus are away */
+.lb-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: env(safe-area-inset-bottom);
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-family: var(--lb-sans);
+  font-size: 11px;
+  color: var(--lb-label);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* first time only: how to reach the menus */
+.lb-hint-tap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 9;
+  transform: translate(-50%, -50%);
+  max-width: 78%;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(20, 20, 20, 0.82);
+  color: #fff;
+  font-family: var(--lb-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+  animation: lb-hint 3.6s ease forwards;
+}
+@keyframes lb-hint {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* the progress slider */
+.lb-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  background: transparent;
+}
+.lb-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--ds-gray-1000) var(--lb-progress), color-mix(in srgb, var(--ds-gray-1000) 18%, transparent) var(--lb-progress));
+}
+.lb-range::-moz-range-track {
+  height: 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ds-gray-1000) 18%, transparent);
+}
+.lb-range::-moz-range-progress { height: 3px; border-radius: 3px; background: var(--ds-gray-1000); }
+.lb-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+  border-radius: 50%;
+  background: var(--ds-gray-1000);
+  border: 2px solid var(--ds-background-elevated);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.lb-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ds-gray-1000);
+  border: 2px solid var(--ds-background-elevated);
+}
+
+/* side arrows beside the book (wide screens) */
+.lb-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 64px;
+  border-radius: 10px;
+  color: var(--ds-gray-700);
+  transition: background 0.15s, color 0.15s;
+}
+.lb-arrow:hover:not(:disabled) { background: var(--ds-gray-100); color: var(--ds-gray-1000); }
+.lb-arrow:disabled { opacity: 0.25; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lb-view.is-settling { transition: none; }
+  .lb-chrome-top,
+  .lb-chrome-bottom { transition: none; }
+}
