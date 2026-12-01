@@ -4,6 +4,7 @@ import { timeFromPaidAt } from "@/lib/receipts/defaults-from-parse";
 import type { FinancialContainer, LedgerTransaction } from "@/types";
 import {
   balanceWording,
+  calendarDay,
   type AccountLedger,
   type ConsolidatedLedger,
 } from "./ledger";
@@ -127,6 +128,24 @@ function inPeriod(date: string, from: string | null, to: string | null) {
   return (!from || date >= from) && (!to || date <= to);
 }
 
+/** An account belongs in a year's book only if it existed during that year.
+ *  A balance held today, on an account opened later, is not this year's balance.
+ *  Birth is the earlier of when the account was opened and its first entry. */
+function existedDuring(
+  createdAt: string | null | undefined,
+  firstTouch: string | null | undefined,
+  entriesInPeriod: number,
+  period: { from: string | null; to: string | null },
+) {
+  if (entriesInPeriod > 0) return true;
+  const created = calendarDay(createdAt);
+  const first = calendarDay(firstTouch);
+  const born = [created, first].filter(Boolean).sort()[0] || "";
+  if (!born) return false;
+  if (period.to && born > period.to) return false;
+  return true;
+}
+
 function daySections(
   entries: BookEntry[],
   today: string,
@@ -135,9 +154,13 @@ function daySections(
 ): BookSection[] {
   const byDate = new Map<string, BookEntry[]>();
   for (const e of entries) {
-    const list = byDate.get(e.tx.date);
+    const day = calendarDay(e.tx.date);
+    if (!day || !inPeriod(day, period.from, period.to)) continue;
+    const year = period.from?.slice(0, 4);
+    if (year && period.to?.startsWith(year) && !day.startsWith(year)) continue;
+    const list = byDate.get(day);
     if (list) list.push(e);
-    else byDate.set(e.tx.date, [e]);
+    else byDate.set(day, [e]);
   }
   const sections: BookSection[] = [];
   for (const [date, list] of byDate) {
@@ -202,7 +225,13 @@ export function accountBookModel(
     balance: e.balanceAfter,
     moved: 0,
   }));
-  const sections = daySections(entries, today, period, ledger.opening);
+  const lived = existedDuring(
+    ledger.account.created_at,
+    ledger.firstTouch,
+    entries.length,
+    period,
+  );
+  const sections = lived ? daySections(entries, today, period, ledger.opening) : [];
   return {
     sections,
     summary: {
@@ -211,8 +240,8 @@ export function accountBookModel(
       yearLabel: yearOf(periodText, entries[0]?.tx.date),
       openedOn: entries[0]?.tx.date ?? null,
       currency: ledger.account.currency,
-      opening: ledger.opening,
-      closing: ledger.closing,
+      opening: lived ? ledger.opening : 0,
+      closing: lived ? ledger.closing : 0,
       moneyIn: ledger.increases,
       moneyOut: ledger.decreases,
       moved: 0,
@@ -265,16 +294,26 @@ export function consolidatedBookModel(
     };
   });
 
-  // The account balances come first, after the title page.
-  const active = ledger.accounts.filter(
-    (a) => a.entries.length > 0 || Math.abs(Number(a.account.balance)) > 0.005,
-  );
+  // Only accounts that existed during this year. A balance held today, on an
+  // account opened in a later year, is not written into this book.
   const signed = (a: AccountLedger, n: number) =>
     convertAmount(
       isLiabilityType(a.account.type) ? -n : n,
       a.account.currency,
       baseCurrency,
     );
+  const outsideWorth = ledger.accounts.reduce((sum, a) => {
+    if (existedDuring(a.account.created_at, a.firstTouch, a.entries.length, period)) return sum;
+    return sum + signed(a, a.closing);
+  }, 0);
+  for (const entry of entries) entry.balance -= outsideWorth;
+  const active = ledger.accounts.filter(
+    (a) =>
+      existedDuring(a.account.created_at, a.firstTouch, a.entries.length, period) &&
+      (a.entries.length > 0 ||
+        Math.abs(a.opening) > 0.005 ||
+        Math.abs(a.closing) > 0.005),
+  );
   const balanceLines: BookLine[] = active.map((a) => ({
     kind: "account",
     row: {
@@ -297,7 +336,7 @@ export function consolidatedBookModel(
   }
 
   const sections: BookSection[] = [
-    ...daySections(entries, today, period, ledger.openingWorth),
+    ...daySections(entries, today, period, ledger.openingWorth - outsideWorth),
   ];
   if (balanceLines.length) {
     sections.push({ kind: "balances", key: "balances", lines: balanceLines });
@@ -311,8 +350,8 @@ export function consolidatedBookModel(
       yearLabel: yearOf(periodText, entries[0]?.tx.date),
       openedOn: entries[0]?.tx.date ?? null,
       currency: baseCurrency,
-      opening: ledger.openingWorth,
-      closing: ledger.closingWorth,
+      opening: ledger.openingWorth - outsideWorth,
+      closing: ledger.closingWorth - outsideWorth,
       moneyIn: ledger.moneyIn,
       moneyOut: ledger.moneyOut,
       moved: ledger.moved,
